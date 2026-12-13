@@ -1,0 +1,18 @@
+{{define "ticket"}}
+<section class="wrap interior compact">
+  <a class="back" href="/sessions/{{.Ticket.Show.ID}}">← К схеме зала</a>
+  <article class="ticket">
+    <p class="ticket-heading">Кинотеатр «Кадр» <span>Билет № {{.Ticket.ID}}</span></p>
+    <h1>{{.Ticket.Show.Film.Title}}</h1>
+    <p>{{dateTime .Ticket.Show.Start}} · {{.Ticket.Show.Hall.Name}}</p>
+    <div class="ticket-stub">
+      <dl>
+        <div><dt>Ряд</dt><dd>{{.TicketRow}}</dd></div>
+        <div><dt>Место</dt><dd>{{.TicketSeat}}</dd></div>
+        <div><dt>Оплачено</dt><dd>{{.Ticket.Price}} ₽</dd></div>
+      </dl>
+    </div>
+  </article>
+  <button class="button primary print-button" type="button" data-print>Распечатать билет</button>
+</section>
+{{end}}

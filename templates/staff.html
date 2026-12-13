@@ -1,0 +1,69 @@
+{{define "staff"}}
+<section class="wrap interior">
+  <p class="eyebrow"><span aria-hidden="true"></span>Администратор</p>
+  <h1>Расписание</h1>
+  {{if .Error}}<p class="feedback error" role="alert">{{.Error}}</p>{{end}}
+  {{if .Notice}}<p class="feedback" role="status">{{.Notice}}</p>{{end}}
+  <div class="staff-layout">
+    <section class="panel">
+      <h2>{{if .Show.ID}}Изменить сеанс{{else}}Добавить сеанс{{end}}</h2>
+      {{if and .Films .Halls}}
+      <form class="staff-form" action="/staff/session" method="post">
+        <input type="hidden" name="id" value="{{.Show.ID}}">
+        <label>Фильм<select name="film" required>
+          <option value="">Выберите фильм</option>
+          {{range .Films}}<option value="{{.ID}}" {{if eq .ID $.Show.Film.ID}}selected{{end}}>{{.Title}}</option>{{end}}
+        </select></label>
+        <label>Зал<select name="hall" required>
+          <option value="">Выберите зал</option>
+          {{range .Halls}}<option value="{{.ID}}" {{if eq .ID $.Show.Hall.ID}}selected{{end}}>{{.Name}}</option>{{end}}
+        </select></label>
+        <label>Начало по Томску<input type="datetime-local" name="start" value="{{if not .Show.Start.IsZero}}{{.Show.Start.Format "2006-01-02T15:04"}}{{end}}" required></label>
+        <label>Цена, ₽<input type="number" name="price" min="1" max="100000" value="{{if .Show.Price}}{{.Show.Price}}{{end}}" required></label>
+        <button class="button primary" type="submit">Сохранить сеанс</button>
+        {{if .Show.ID}}<a class="back" href="/staff">Отменить редактирование</a>{{end}}
+      </form>
+      {{else}}<p>Добавьте хотя бы один фильм и один зал.</p>{{end}}
+    </section>
+    <section class="panel">
+      <h2>Будущие сеансы</h2>
+      <ul class="admin-shows">
+      {{range .Shows}}
+        <li>
+          <div><strong>{{.Film.Title}}</strong><span>{{dateTime .Start}} · {{.Hall.Name}} · {{.Price}} ₽</span></div>
+          {{if .Sold}}<span>Билетов продано: {{.Sold}}</span>
+          {{else}}
+            <div class="row-actions">
+              <a href="/staff?edit={{.ID}}">Изменить</a>
+              <form action="/staff/session/{{.ID}}/delete" method="post" data-confirm="Удалить этот сеанс из расписания?">
+                <button class="link-button" type="submit">Удалить</button>
+              </form>
+            </div>
+          {{end}}
+        </li>
+      {{else}}<li>Будущих сеансов пока нет.</li>{{end}}
+      </ul>
+    </section>
+    <details class="panel">
+      <summary>Добавить фильм</summary>
+      <form class="staff-form" action="/staff/film" method="post">
+        <label>Название<input name="title" maxlength="140" required></label>
+        <label>Жанр<input name="genre" maxlength="80" required></label>
+        <label>Описание<textarea name="description" rows="3" maxlength="2000" required></textarea></label>
+        <label>Длительность, мин<input name="duration" type="number" min="1" max="600" required></label>
+        <label>Возраст<select name="age"><option value="0">0+</option><option value="6">6+</option><option value="12">12+</option><option value="16">16+</option><option value="18">18+</option></select></label>
+        <button class="button primary" type="submit">Добавить фильм</button>
+      </form>
+    </details>
+    <details class="panel">
+      <summary>Добавить зал</summary>
+      <form class="staff-form" action="/staff/hall" method="post">
+        <label>Название<input name="name" maxlength="80" required></label>
+        <label>Рядов<input name="rows" type="number" min="1" max="30" required></label>
+        <label>Мест в ряду<input name="columns" type="number" min="1" max="30" required></label>
+        <button class="button primary" type="submit">Добавить зал</button>
+      </form>
+    </details>
+  </div>
+</section>
+{{end}}

@@ -1,0 +1,12 @@
+{{define "login"}}
+<section class="wrap interior compact">
+  <a class="back" href="/">← К афише</a>
+  <h1>Вход</h1>
+  <form class="panel login-form" method="post" action="/login">
+    {{if .Error}}<p class="feedback error" role="alert">{{.Error}}</p>{{end}}
+    <label>Логин<input name="username" autocomplete="username" maxlength="150" required autofocus></label>
+    <label>Пароль<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="button primary" type="submit">Войти</button>
+  </form>
+</section>
+{{end}}

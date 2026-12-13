@@ -1,0 +1,45 @@
+{{define "home"}}
+<section class="hero">
+  <div class="wrap hero-inner">
+    <p class="eyebrow"><span aria-hidden="true"></span>Кинотеатр</p>
+    <h1>Кадр</h1>
+    <p class="hero-description">Выберите фильм, сеанс и место в зале. Билет можно купить в кассе.</p>
+    <a class="button primary" href="#schedule">Смотреть афишу <span aria-hidden="true">↓</span></a>
+  </div>
+</section>
+<section class="wrap schedule" id="schedule">
+  <div class="section-header">
+    <h2>Афиша</h2>
+    <nav class="date-tabs" aria-label="Фильтр по дате">
+      <a href="/#schedule" {{if not .Date}}aria-current="true"{{end}}>Все сеансы</a>
+      {{range .Dates}}<a href="/?date={{.ISO}}#schedule" {{if eq .ISO $.Date}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+    </nav>
+  </div>
+  <div class="cards">
+    {{range .Films}}
+    <article class="film-card">
+      <div class="film-art">
+        <img src="{{art .Art}}" alt="" width="1536" height="1024" loading="lazy">
+        <span class="age">{{.Age}}+</span>
+      </div>
+      <div class="film-body">
+        <p class="film-meta">{{.Genre}} <span>·</span> {{.Duration}} мин</p>
+        <h3>{{.Title}}</h3>
+        <p class="description">{{.Description}}</p>
+        <ul class="show-list" aria-label="Сеансы фильма {{.Title}}">
+          {{range .Shows}}
+          <li><a href="/sessions/{{.ID}}">
+            <time datetime="{{.Start.Format "2006-01-02T15:04:05Z07:00"}}">{{.Start.Format "15:04"}}</time>
+            <span class="show-meta">{{dayLabel .Start}} · {{.Hall.Name}}</span>
+            <span class="show-price">{{.Price}} ₽ <span aria-hidden="true">↗</span></span>
+          </a></li>
+          {{end}}
+        </ul>
+      </div>
+    </article>
+    {{else}}
+    <div class="empty">Сеансов на выбранную дату нет. <a href="/#schedule">Посмотреть всю афишу</a></div>
+    {{end}}
+  </div>
+</section>
+{{end}}

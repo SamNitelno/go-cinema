@@ -1,0 +1,60 @@
+{{define "seats"}}
+<section class="wrap interior">
+  <a class="back" href="/#schedule">← К афише</a>
+  <p class="eyebrow"><span aria-hidden="true"></span>{{.Show.Hall.Name}} · {{dateTime .Show.Start}}</p>
+  <h1>{{.Show.Film.Title}}</h1>
+  <div class="seating-layout">
+    <div class="panel room">
+      <div class="room-header"><h2>Схема зала</h2><p>Свободных мест: {{.Free}}</p></div>
+      {{if .Error}}<p class="feedback error" role="alert">{{.Error}}</p>{{end}}
+      {{if .Selling}}<form method="post" action="/sessions/{{.Show.ID}}/sell" data-seat-picker>
+      {{else}}<div data-seat-picker>{{end}}
+        <div class="seat-scroll" tabindex="0" aria-label="Ряды и места">
+          <div class="seat-map">
+            <div class="screen">Экран</div>
+            {{range .SeatRows}}
+            <div class="seat-row">
+              <span class="row-number" aria-hidden="true">{{.Number}}</span>
+              {{$row := .Number}}
+              {{range .Seats}}
+                {{if .Taken}}<span class="seat occupied" aria-label="Ряд {{$row}}, место {{.Number}}, продано">{{.Number}}</span>
+                {{else}}
+                  <label class="seat-choice">
+                    <input type="radio" name="seat" value="{{.ID}}" data-row="{{$row}}" data-seat="{{.Number}}" aria-label="Ряд {{$row}}, место {{.Number}}" {{if $.Started}}disabled{{else}}required{{end}}>
+                    <span class="seat" aria-hidden="true">{{.Number}}</span>
+                  </label>
+                {{end}}
+              {{end}}
+            </div>
+            {{end}}
+          </div>
+        </div>
+        <div class="seat-legend">
+          <span><i class="legend-icon"></i>Свободно</span>
+          <span><i class="legend-icon selected"></i>Выбрано</span>
+          <span><i class="legend-icon occupied"></i>Продано</span>
+        </div>
+        {{if .Started}}
+          <p class="selection">Сеанс уже начался.</p>
+        {{else}}
+          <div class="selection">
+            <p data-selection aria-live="polite">{{if .Free}}Выберите место на схеме.{{else}}Все билеты проданы.{{end}}</p>
+            {{if and .Selling .Free}}<button class="button primary" type="submit">Продать билет · {{.Show.Price}} ₽</button>{{end}}
+          </div>
+        {{end}}
+      {{if .Selling}}</form>{{else}}</div>{{end}}
+    </div>
+    <aside class="panel session-summary">
+      <h2>О сеансе</h2>
+      <dl>
+        <div><dt>Начало</dt><dd>{{dateTime .Show.Start}}</dd></div>
+        <div><dt>Зал</dt><dd>{{.Show.Hall.Name}}</dd></div>
+        <div><dt>Билет</dt><dd>{{.Show.Price}} ₽</dd></div>
+      </dl>
+      {{if and (not .Selling) (not .Started) .Free}}
+        <p>Назовите кассиру фильм, время сеанса, ряд и место.</p>
+      {{end}}
+    </aside>
+  </div>
+</section>
+{{end}}
