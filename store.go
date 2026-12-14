@@ -35,7 +35,7 @@ type screening struct {
 
 type ticket struct {
 	ID, Seat, Price int
-	Show            screening
+	Row, Column     int
 }
 
 type staffUser struct{ Name, Role string }
@@ -94,7 +94,7 @@ func (a *app) reserved(ctx context.Context, id int) (map[int]bool, error) {
 	return taken, rows.Err()
 }
 
-func (a *app) sell(ctx context.Context, id, seat int, cashier string) (int64, error) {
+func (a *app) sell(ctx context.Context, id int, seats []int, cashier string) (int64, error) {
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -108,26 +108,61 @@ func (a *app) sell(ctx context.Context, id, seat int, cashier string) (int64, er
 	if !show.Start.After(now) {
 		return 0, formError("Сеанс уже начался. Выберите другой сеанс.")
 	}
-	if seat < 1 || seat > show.Hall.Rows*show.Hall.Columns {
-		return 0, formError("Выберите место на схеме зала.")
+	if len(seats) == 0 {
+		return 0, formError("Выберите места на схеме зала.")
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO tickets (screening_id, seat, price, cashier, sold)
-		VALUES (?, ?, ?, ?, ?) ON CONFLICT (screening_id, seat) DO NOTHING`, id, seat, show.Price, cashier, now.Unix())
+	seen := make(map[int]bool, len(seats))
+	for _, seat := range seats {
+		if seat < 1 || seat > show.Hall.Rows*show.Hall.Columns || seen[seat] {
+			return 0, formError("Проверьте выбранные места на схеме зала.")
+		}
+		seen[seat] = true
+	}
+
+	var first int64
+	for _, seat := range seats {
+		result, err := tx.ExecContext(ctx, `INSERT INTO tickets (screening_id, seat, price, cashier, sold)
+			VALUES (?, ?, ?, ?, ?) ON CONFLICT (screening_id, seat) DO NOTHING`, id, seat, show.Price, cashier, now.Unix())
+		if err != nil {
+			return 0, err
+		}
+		if err := requireOne(result, "Одно из выбранных мест уже продано. Проверьте схему зала."); err != nil {
+			return 0, err
+		}
+		number, err := result.LastInsertId()
+		if err != nil {
+			return 0, err
+		}
+		if first == 0 {
+			first = number
+			continue
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO ticket_batch_members (ticket_id, first_ticket_id) VALUES (?, ?)`, number, first)
+		if err != nil {
+			return 0, err
+		}
+	}
+	return first, tx.Commit()
+}
+
+func (a *app) batchMembers(ctx context.Context, firstID, screeningID int, cashier string) ([]ticket, error) {
+	rows, err := a.db.QueryContext(ctx, `SELECT t.id, t.seat, t.price FROM tickets t
+		JOIN ticket_batch_members b ON b.ticket_id = t.id
+		WHERE b.first_ticket_id = ? AND t.screening_id = ? AND t.cashier = ? ORDER BY t.seat`,
+		firstID, screeningID, cashier)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return 0, err
+	defer rows.Close()
+	var tickets []ticket
+	for rows.Next() {
+		var t ticket
+		if err := rows.Scan(&t.ID, &t.Seat, &t.Price); err != nil {
+			return nil, err
+		}
+		tickets = append(tickets, t)
 	}
-	if count == 0 {
-		return 0, formError("Это место уже продано. Выберите другое.")
-	}
-	number, err := result.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	return number, tx.Commit()
+	return tickets, rows.Err()
 }
 
 func (a *app) saveShow(ctx context.Context, s screening) error {
@@ -309,20 +344,31 @@ func (a *app) seed(ctx context.Context) error {
 			return err
 		}
 	}
-	var hasSchedule bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM screenings)`).Scan(&hasSchedule); err != nil {
-		return err
-	}
-	if !hasSchedule {
-		start := time.Now().In(cinemaZone).Truncate(time.Hour).Add(2 * time.Hour)
+	now := time.Now().In(cinemaZone)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, cinemaZone)
+	for day := range 7 {
+		date := today.AddDate(0, 0, day)
+		var hasSchedule bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM screenings WHERE starts >= ? AND starts < ?)`,
+			date.Unix(), date.AddDate(0, 0, 1).Unix()).Scan(&hasSchedule)
+		if err != nil {
+			return err
+		}
+		if hasSchedule {
+			continue
+		}
 		for _, sample := range data.Shows {
+			at := date.Add(time.Duration(17+sample.Hours) * time.Hour)
+			if sample.Day != day%2 || !at.After(now) {
+				continue
+			}
 			f := data.Films[sample.Film]
-			at := start.AddDate(0, 0, sample.Day).Add(time.Duration(sample.Hours) * time.Hour)
+			h := data.Halls[sample.Hall]
+			end := at.Add(time.Duration(f.Duration) * time.Minute)
 			_, err := tx.ExecContext(ctx, `INSERT INTO screenings (film_id, hall_id, starts, ends, price)
 				SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (
 					SELECT 1 FROM screenings WHERE hall_id = ? AND starts < ? AND ends > ?
-				)`, f.ID, data.Halls[sample.Hall].ID, at.Unix(), at.Add(time.Duration(f.Duration)*time.Minute).Unix(), sample.Price,
-				data.Halls[sample.Hall].ID, at.Add(time.Duration(f.Duration)*time.Minute).Unix(), at.Unix())
+				)`, f.ID, h.ID, at.Unix(), end.Unix(), sample.Price, h.ID, end.Unix(), at.Unix())
 			if err != nil {
 				return err
 			}

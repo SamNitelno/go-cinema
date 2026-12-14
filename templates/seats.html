@@ -7,8 +7,8 @@
     <div class="panel room">
       <div class="room-header"><h2>Схема зала</h2><p>Свободных мест: {{.Free}}</p></div>
       {{if .Error}}<p class="feedback error" role="alert">{{.Error}}</p>{{end}}
-      {{if .Selling}}<form method="post" action="/sessions/{{.Show.ID}}/sell" data-seat-picker>
-      {{else}}<div data-seat-picker>{{end}}
+      {{if .Selling}}<form method="post" action="/sessions/{{.Show.ID}}/sell" data-seat-picker data-price="{{.Show.Price}}">
+      {{else}}<div data-seat-picker data-price="{{.Show.Price}}">{{end}}
         <div class="seat-scroll" tabindex="0" aria-label="Ряды и места">
           <div class="seat-map">
             <div class="screen">Экран</div>
@@ -20,7 +20,7 @@
                 {{if .Taken}}<span class="seat occupied" aria-label="Ряд {{$row}}, место {{.Number}}, продано">{{.Number}}</span>
                 {{else}}
                   <label class="seat-choice">
-                    <input type="radio" name="seat" value="{{.ID}}" data-row="{{$row}}" data-seat="{{.Number}}" aria-label="Ряд {{$row}}, место {{.Number}}" {{if $.Started}}disabled{{else}}required{{end}}>
+                    <input type="checkbox" name="seat" value="{{.ID}}" data-row="{{$row}}" data-seat="{{.Number}}" aria-label="Ряд {{$row}}, место {{.Number}}" {{if $.Started}}disabled{{else if .Selected}}checked{{end}}>
                     <span class="seat" aria-hidden="true">{{.Number}}</span>
                   </label>
                 {{end}}
@@ -38,8 +38,8 @@
           <p class="selection">Сеанс уже начался.</p>
         {{else}}
           <div class="selection">
-            <p data-selection aria-live="polite">{{if .Free}}Выберите место на схеме.{{else}}Все билеты проданы.{{end}}</p>
-            {{if and .Selling .Free}}<button class="button primary" type="submit">Продать билет · {{.Show.Price}} ₽</button>{{end}}
+            <p data-selection aria-live="polite">{{if .Free}}Выберите места на схеме.{{else}}Все билеты проданы.{{end}}</p>
+            {{if and .Selling .Free}}<button class="button primary" type="submit" data-sell>Продать билеты</button>{{end}}
           </div>
         {{end}}
       {{if .Selling}}</form>{{else}}</div>{{end}}
@@ -52,7 +52,7 @@
         <div><dt>Билет</dt><dd>{{.Show.Price}} ₽</dd></div>
       </dl>
       {{if and (not .Selling) (not .Started) .Free}}
-        <p>Назовите кассиру фильм, время сеанса, ряд и место.</p>
+        <p>Назовите кассиру фильм, время сеанса и выбранные места.</p>
       {{end}}
     </aside>
   </div>

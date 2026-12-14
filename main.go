@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,8 +54,8 @@ type app struct {
 
 type dateTab struct{ ISO, Label string }
 type seatCell struct {
-	ID, Number int
-	Taken      bool
+	ID, Number      int
+	Taken, Selected bool
 }
 type seatRow struct {
 	Number int
@@ -72,8 +73,7 @@ type page struct {
 	SeatRows                            []seatRow
 	Selling, Started                    bool
 	Free                                int
-	Ticket                              ticket
-	TicketRow, TicketSeat               int
+	Tickets                             []ticket
 }
 
 func main() {
@@ -126,7 +126,8 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /{$}", a.home)
 	mux.HandleFunc("GET /sessions/{id}", a.seats)
 	mux.HandleFunc("POST /sessions/{id}/sell", a.sellTicket)
-	mux.HandleFunc("GET /tickets/{id}", a.receipt)
+	mux.HandleFunc("GET /tickets/{id}", func(w http.ResponseWriter, r *http.Request) { a.receipt(w, r, false) })
+	mux.HandleFunc("GET /tickets/{id}/batch", func(w http.ResponseWriter, r *http.Request) { a.receipt(w, r, true) })
 	mux.HandleFunc("GET /login", a.loginForm)
 	mux.HandleFunc("POST /login", a.login)
 	mux.HandleFunc("POST /logout", a.logout)
@@ -228,10 +229,10 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) seats(w http.ResponseWriter, r *http.Request) {
-	a.renderSeats(w, r, a.current(r), http.StatusOK, "")
+	a.renderSeats(w, r, a.current(r), http.StatusOK, "", nil)
 }
 
-func (a *app) renderSeats(w http.ResponseWriter, r *http.Request, u staffUser, status int, message string) {
+func (a *app) renderSeats(w http.ResponseWriter, r *http.Request, u staffUser, status int, message string, selected []int) {
 	id := number(r.PathValue("id"))
 	show, err := scanShow(a.db.QueryRowContext(r.Context(), showQuery+` WHERE s.id = ?`, id))
 	if err != nil {
@@ -247,11 +248,15 @@ func (a *app) renderSeats(w http.ResponseWriter, r *http.Request, u staffUser, s
 	p := page{Title: show.Film.Title, Section: "seats", User: u, Show: show, Started: started,
 		Selling: u.Role == "cashier" && !started, Error: message,
 		Free: show.Hall.Rows*show.Hall.Columns - len(taken)}
+	checked := make(map[int]bool, len(selected))
+	for _, seat := range selected {
+		checked[seat] = true
+	}
 	for row := 1; row <= show.Hall.Rows; row++ {
 		line := seatRow{Number: row}
 		for column := 1; column <= show.Hall.Columns; column++ {
 			id := (row-1)*show.Hall.Columns + column
-			line.Seats = append(line.Seats, seatCell{ID: id, Number: column, Taken: taken[id]})
+			line.Seats = append(line.Seats, seatCell{ID: id, Number: column, Taken: taken[id], Selected: checked[id] && !started})
 		}
 		p.SeatRows = append(p.SeatRows, line)
 	}
@@ -263,39 +268,69 @@ func (a *app) sellTicket(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, err := a.sell(r.Context(), number(r.PathValue("id")), number(r.PostFormValue("seat")), u.Name)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Не удалось прочитать выбранные места.", http.StatusBadRequest)
+		return
+	}
+	seats := make([]int, 0, len(r.PostForm["seat"]))
+	for _, value := range r.PostForm["seat"] {
+		seats = append(seats, number(value))
+	}
+	slices.Sort(seats)
+	id, err := a.sell(r.Context(), number(r.PathValue("id")), seats, u.Name)
 	if err != nil {
 		var message formError
 		if errors.As(err, &message) {
-			a.renderSeats(w, r, u, http.StatusConflict, message.Error())
+			a.renderSeats(w, r, u, http.StatusConflict, message.Error(), seats)
 			return
 		}
 		fail(w, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/tickets/%d", id), http.StatusSeeOther)
+	target := fmt.Sprintf("/tickets/%d", id)
+	if len(seats) > 1 {
+		target += "/batch"
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
-func (a *app) receipt(w http.ResponseWriter, r *http.Request) {
+func (a *app) receipt(w http.ResponseWriter, r *http.Request, batch bool) {
 	u, ok := a.requireRole(w, r, "cashier")
 	if !ok {
 		return
 	}
 	p := page{Title: "Билет", Section: "ticket", User: u}
+	id := number(r.PathValue("id"))
+	var first ticket
 	var screeningID int
 	err := a.db.QueryRowContext(r.Context(), `SELECT id, screening_id, seat, price FROM tickets WHERE id = ? AND cashier = ?`,
-		number(r.PathValue("id")), u.Name).Scan(&p.Ticket.ID, &screeningID, &p.Ticket.Seat, &p.Ticket.Price)
+		id, u.Name).Scan(&first.ID, &screeningID, &first.Seat, &first.Price)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	p.Ticket.Show, err = scanShow(a.db.QueryRowContext(r.Context(), showQuery+` WHERE s.id = ?`, screeningID))
+	p.Tickets = []ticket{first}
+	if batch {
+		members, err := a.batchMembers(r.Context(), id, screeningID, u.Name)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		p.Tickets = append(p.Tickets, members...)
+	}
+	p.Show, err = scanShow(a.db.QueryRowContext(r.Context(), showQuery+` WHERE s.id = ?`, screeningID))
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	columns := p.Ticket.Show.Hall.Columns
-	p.TicketRow, p.TicketSeat = (p.Ticket.Seat-1)/columns+1, (p.Ticket.Seat-1)%columns+1
+	columns := p.Show.Hall.Columns
+	for i := range p.Tickets {
+		t := &p.Tickets[i]
+		t.Row, t.Column = (t.Seat-1)/columns+1, (t.Seat-1)%columns+1
+	}
+	if len(p.Tickets) > 1 {
+		p.Title = "Билеты"
+	}
 	a.render(w, http.StatusOK, p)
 }
 

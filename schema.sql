@@ -50,3 +50,10 @@ CREATE TABLE IF NOT EXISTS tickets (
     sold INTEGER NOT NULL,
     UNIQUE (screening_id, seat)
 );
+
+CREATE TABLE IF NOT EXISTS ticket_batch_members (
+    ticket_id INTEGER PRIMARY KEY REFERENCES tickets(id),
+    first_ticket_id INTEGER NOT NULL REFERENCES tickets(id),
+    CHECK (ticket_id <> first_ticket_id)
+);
+CREATE INDEX IF NOT EXISTS ticket_batch_by_first ON ticket_batch_members(first_ticket_id);

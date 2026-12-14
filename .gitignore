@@ -1,0 +1,35 @@
+**/.venv/
+**/__pycache__/
+*.py[cod]
+*.sqlite3
+*.sqlite3-*
+*.exe
+
+# Бинарники Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/go-cinema
+/go-cinema.exe
+
+# Тестовые бинарники
+*.test
+
+# Покрытие / профайлинг
+*.out
+*.prof
+
+# Переменные окружения
+.env
+.env.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
